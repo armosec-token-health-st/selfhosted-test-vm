@@ -103,4 +103,5 @@ jobs:
         run: sleep 5; id; uname -a
       - name: Job that empties the temp folder
         if: matrix.kind == 'rmtemp'
-        run: ls "$RUNNER_TEMP"; rm -rf "$RUNNER_TEMP"/* || true; echo "TEMP after: [$(ls "$RUNNER_TEMP")]"
+        run: |
+          ls "$RUNNER_TEMP"; rm -rf "$RUNNER_TEMP"/* || true; echo "TEMP after: [$(ls "$RUNNER_TEMP")]"
