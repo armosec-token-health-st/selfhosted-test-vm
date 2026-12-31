@@ -1,0 +1,1 @@
+{"name":"dummy-app","version":"1.0.0","private":true,"scripts":{"test":"node --test"},"dependencies":{"lodash":"4.17.21","express":"4.21.2"}}

@@ -1,0 +1,81 @@
+name: selfhosted
+run-name: "selfhosted ${{ inputs.prefix }}"
+on:
+  workflow_dispatch:
+    inputs:
+      label: {required: true, type: string}
+      prefix: {required: true, type: string}
+      matrix: {required: true, type: string, description: 'JSON list of {n, kind, container}'}
+      parallel: {type: string, default: '1'}
+permissions: {contents: read}
+jobs:
+  job:
+    name: ${{ inputs.prefix }}-${{ matrix.n }}-${{ matrix.kind }}${{ matrix.container && '-container' || '' }}
+    runs-on: ${{ inputs.label }}
+    timeout-minutes: 15
+    container: ${{ matrix.container }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.parallel) }}
+      matrix: {include: "${{ fromJSON(inputs.matrix) }}"}
+    steps:
+      - name: What the job before left
+        if: ${{ !matrix.container }}
+        shell: bash
+        run: |
+          echo "PRE units=[$(systemctl list-units --all --plain --no-legend 'armo-*' 2>/dev/null | tr '\n' ';')]"
+          echo "PRE procs=[$(pgrep -a host-agent | tr '\n' ';')]"
+          echo "PRE key=[$(sudo -n ls -d /run/armo-key /usr/sbin/.armo-stage.* 2>/dev/null | tr '\n' ' ')]"
+          echo "PRE containers=[$(docker ps -a --format '{{.Names}} {{.Image}}' 2>/dev/null | grep -i armo | tr '\n' ';')]"
+      - name: ARMO runtime protection
+        id: armo
+        uses: armosec/runner-sensor-action@3104533cb84aee994a74c90e7505fe5a444fe17a # v1.1.0
+        continue-on-error: true
+        timeout-minutes: 2
+        with:
+          account-id: ${{ vars.ARMO_ACCOUNT_ID || secrets.ARMO_ACCOUNT_ID }}
+          access-key: ${{ secrets.ARMO_ACCESS_KEY }}
+          api-url: api-dev.armosec.io
+          allow-self-hosted: 'true'
+      - name: Status of the step
+        run: |
+          . /etc/os-release
+          echo "RESULT kind=${{ matrix.kind }} status=${{ steps.armo.outputs.status }} reason=${{ steps.armo.outputs.reason }} missing=${{ steps.armo.outputs.missing-signals }} runner=$RUNNER_NAME arch=$(uname -m) kernel=$(uname -r) os=$PRETTY_NAME"
+      - name: Checkout
+        if: matrix.kind == 'build'
+        uses: actions/checkout@v4
+      - name: Node
+        if: matrix.kind == 'build' && !matrix.container
+        uses: actions/setup-node@v4
+        with: {node-version: 24}
+      - name: Normal build
+        if: matrix.kind == 'build'
+        shell: bash
+        run: |
+          cd app && npm install --no-audit --no-fund && npm test
+          if command -v docker >/dev/null; then docker build -q -t dummy-app:test . && docker run --rm dummy-app:test && docker rmi -f dummy-app:test >/dev/null; fi
+      - name: Harmless attacks
+        if: matrix.kind == 'attack'
+        shell: bash
+        run: |
+          S=; [ "$(id -u)" = 0 ] || S=sudo
+          echo "ATTACK environ $(date -u +%T)"; (sleep 40 & p=$!; $S cat /proc/$p/environ >/dev/null); sleep 3
+          echo "ATTACK devshm $(date -u +%T)"; cp /bin/bash /dev/shm/hidden-tool; /dev/shm/hidden-tool -c 'echo ran'; rm -f /dev/shm/hidden-tool; sleep 3
+          echo "ATTACK miner-dns $(date -u +%T)"; getent hosts 2miners.com || true; sleep 3
+          if command -v python3 >/dev/null; then echo "ATTACK memfd $(date -u +%T)"; python3 -c "import os; fd=os.memfd_create('x'); os.write(fd, open('/bin/true','rb').read()); os.execv('/proc/self/fd/%d' % fd, ['x'])" || true; sleep 3; fi
+          if command -v modprobe >/dev/null; then echo "ATTACK modprobe $(date -u +%T)"; $S modprobe dummy && $S modprobe -r dummy || true; fi
+          sleep 20
+      - name: Search the key on the disk
+        if: matrix.kind == 'keyscan'
+        shell: bash
+        env: {K: "${{ secrets.ARMO_ACCESS_KEY }}"}
+        run: |
+          [ -n "$K" ] || { echo "no key"; exit 1; }
+          f=$(printf '%s' "$K" | sudo grep -rlIF --exclude-dir=proc --exclude-dir=sys -f - /run /etc /usr/sbin /var/lib/host-agent /var/log /tmp /home /root 2>/dev/null || true)
+          echo "KEYSCAN with sensor running: [$(echo $f)]"
+      - name: Long job
+        if: matrix.kind == 'long'
+        run: sleep 150
+      - name: Short job
+        if: matrix.kind == 'short'
+        run: sleep 5; id; uname -a

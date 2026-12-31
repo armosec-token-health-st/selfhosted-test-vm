@@ -1,0 +1,59 @@
+name: x64-machine
+run-name: "x64-machine ${{ inputs.mode }} ${{ inputs.label }}"
+# GitHub-hosted x64 VMs. Each one runs a self-hosted runner of this repository.
+on:
+  workflow_dispatch:
+    inputs:
+      mode: {required: true, type: choice, options: [once, stays, ctr]}
+      label: {required: true, type: string}
+      machines: {type: string, default: '[1]'}
+      jobs: {type: string, default: '1'}
+      os: {type: string, default: ubuntu-24.04}
+permissions: {contents: read}
+jobs:
+  machine:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 45
+    strategy: {fail-fast: false, matrix: {m: "${{ fromJSON(inputs.machines) }}"}}
+    steps:
+      - name: Run a self-hosted runner until its jobs end
+        env:
+          REG: ${{ secrets.SH_RUNNER_REG }}
+          K: ${{ secrets.ARMO_ACCESS_KEY }}
+          MODE: ${{ inputs.mode }}
+          LABEL: ${{ inputs.label }}
+          JOBS: ${{ inputs.jobs }}
+          M: ${{ matrix.m }}
+        run: |
+          set -euo pipefail
+          [ -n "$REG" ] || { echo "::error::secret SH_RUNNER_REG is missing"; exit 1; }
+          sudo useradd -m -s /bin/bash -G docker armotest
+          echo 'armotest ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/armotest >/dev/null
+          V=$(curl -fsSL -H "Authorization: Bearer ${{ github.token }}" https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name | tr -d v)
+          sudo -u armotest mkdir /home/armotest/r
+          curl -fsSL "https://github.com/actions/runner/releases/download/v$V/actions-runner-linux-x64-$V.tar.gz" | sudo -u armotest tar xz -C /home/armotest/r
+          # env -i: the inner runner must not see the variables of this outer job.
+          as() { sudo -u armotest env -i HOME=/home/armotest USER=armotest PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin bash -c "cd /home/armotest/r && $1" _ "${@:2}"; }
+          E=; [ "$MODE" = once ] && E=--ephemeral
+          as "./config.sh --unattended --url \"\$1\" --token \"\$2\" --name \"\$3\" --labels \"\$4\" --no-default-labels --replace $E" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$REG" "$LABEL-$M" "$LABEL"
+          unset REG
+          if [ "$MODE" = ctr ]; then
+            sudo docker run -d --name ctr-runner --user 0 -e RUNNER_ALLOW_RUNASROOT=1 -v /home/armotest/r:/home/armotest/r -v /var/run/docker.sock:/var/run/docker.sock -w /home/armotest/r ghcr.io/actions/actions-runner:latest ./run.sh
+            sudo docker logs -f ctr-runner > /tmp/inner.log 2>&1 &
+          else
+            as './run.sh' > /tmp/inner.log 2>&1 &
+          fi
+          n=0
+          for _ in $(seq 480); do
+            n=$(grep -c 'completed with result' /tmp/inner.log || true)
+            [ "$n" -ge "$JOBS" ] && break; sleep 5
+          done
+          cat /tmp/inner.log; sleep 8
+          echo "AFTER units=[$(systemctl list-units --all --plain --no-legend 'armo-*' | tr '\n' ';')]"
+          echo "AFTER procs=[$(pgrep -a host-agent | tr '\n' ';')]"
+          echo "AFTER keydir=[$(sudo ls -d /run/armo-key /usr/sbin/.armo-stage.* 2>/dev/null | tr '\n' ' ')]"
+          echo "AFTER containers=[$(sudo docker ps -a --format '{{.Names}} {{.Image}} {{.Status}}' | tr '\n' ';')]"
+          echo "AFTER images=[$(sudo docker images --format '{{.Repository}}:{{.Tag}}' | grep -i armo | tr '\n' ';')]"
+          echo "AFTER keyscan=[$(printf '%s' "$K" | sudo grep -rlIF -f - /run /etc /usr/sbin /var/lib/host-agent /var/log /tmp /home/armotest /root 2>/dev/null | tr '\n' ' ')]"
+          echo "AFTER files=[$(sudo ls -d /usr/sbin/host-agent /etc/host-agent /root/.ig /var/lib/host-agent /run/armo 2>/dev/null | tr '\n' ' ')]"
+          [ "$n" -ge "$JOBS" ]
