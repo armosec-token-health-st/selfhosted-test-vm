@@ -37,7 +37,7 @@ jobs:
           $S rm -rf "$RUNNER_TEMP/armo-sensor"; $S chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
       - name: ARMO runtime protection
         id: armo
-        uses: armosec/runner-sensor-action@c02511b4a79be85dfaaaa1ee73a37449a50ea5cb # fix
+        uses: armosec/runner-sensor-action@f9e2428c3fbd82ca78a7ceaa07efde4834086f95 # fix
         continue-on-error: true
         timeout-minutes: 2
         with:
