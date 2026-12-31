@@ -58,13 +58,14 @@ jobs:
         if: matrix.kind == 'attack'
         shell: bash
         run: |
+          set +e
           S=; [ "$(id -u)" = 0 ] || S=sudo
           echo "ATTACK environ $(date -u +%T)"; (sleep 40 & p=$!; $S cat /proc/$p/environ >/dev/null); sleep 3
+          echo "ATTACK miner-dns $(date -u +%T)"; getent hosts 2miners.com; sleep 3
           echo "ATTACK devshm $(date -u +%T)"; cp /bin/bash /dev/shm/hidden-tool; /dev/shm/hidden-tool -c 'echo ran'; rm -f /dev/shm/hidden-tool; sleep 3
-          echo "ATTACK miner-dns $(date -u +%T)"; getent hosts 2miners.com || true; sleep 3
-          if command -v python3 >/dev/null; then echo "ATTACK memfd $(date -u +%T)"; python3 -c "import os; fd=os.memfd_create('x'); os.write(fd, open('/bin/true','rb').read()); os.execv('/proc/self/fd/%d' % fd, ['x'])" || true; sleep 3; fi
-          if command -v modprobe >/dev/null; then echo "ATTACK modprobe $(date -u +%T)"; $S modprobe dummy && $S modprobe -r dummy || true; fi
-          sleep 20
+          if command -v python3 >/dev/null; then echo "ATTACK memfd $(date -u +%T)"; python3 -c "import os; fd=os.memfd_create('x'); os.write(fd, open('/bin/true','rb').read()); os.execv('/proc/self/fd/%d' % fd, ['x'])"; sleep 3; fi
+          if command -v modprobe >/dev/null; then echo "ATTACK modprobe $(date -u +%T)"; $S modprobe dummy; $S modprobe -r dummy; fi
+          sleep 20; exit 0
       - name: Search the key on the disk
         if: matrix.kind == 'keyscan'
         shell: bash
