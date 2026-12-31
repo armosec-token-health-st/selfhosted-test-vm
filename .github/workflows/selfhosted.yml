@@ -81,6 +81,19 @@ jobs:
           [ -n "$K" ] || { echo "no key"; exit 1; }
           f=$(printf '%s' "$K" | sudo grep -rlIF --exclude-dir=proc --exclude-dir=sys -f - /run /etc /usr/sbin /var/lib/host-agent /var/log /tmp /home /root 2>/dev/null || true)
           echo "KEYSCAN with sensor running: [$(echo $f)]"
+      - name: Attacks before, during and after the job of the second runner
+        if: matrix.kind == 'thrice'
+        shell: bash
+        run: |
+          set +e
+          show(){ echo "$1 $(date -u +%T) procs=[$(pgrep -a host-agent | tr '\n' ';' | cut -c1-200)] units=[$(systemctl list-units --all --plain --no-legend 'armo-*' | tr '\n' ';')] service=$(pgrep -x host-agent | head -1 | xargs -I{} ps -o lstart= -p {})"; }
+          show before; (sleep 20 & p=$!; sudo cat /proc/$p/environ >/dev/null); echo "ATTACK environ"
+          sleep 45; show during; getent hosts 2miners.com; echo "ATTACK miner-dns"
+          sleep 60; show after; cp /bin/bash /dev/shm/hidden-tool; /dev/shm/hidden-tool -c 'echo ran'; rm -f /dev/shm/hidden-tool; echo "ATTACK devshm"
+          getent hosts xmr.2miners.com; sleep 10; exit 0
+      - name: Job of the second runner
+        if: matrix.kind == 'mid'
+        run: sleep 40
       - name: Long job
         if: matrix.kind == 'long'
         run: sleep 150
