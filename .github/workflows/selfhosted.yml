@@ -32,7 +32,8 @@ jobs:
         if: ${{ !matrix.container && inputs.clean == 'true' }}
         run: |
           ls -ldn "$RUNNER_TEMP/armo-sensor" || true
-          sudo rm -rf "$RUNNER_TEMP/armo-sensor"; sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
+          S=sudo; [ "$(id -u)" != 0 ] || S=
+          $S rm -rf "$RUNNER_TEMP/armo-sensor"; $S chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
       - name: ARMO runtime protection
         id: armo
         uses: armosec/runner-sensor-action@3104533cb84aee994a74c90e7505fe5a444fe17a # v1.1.0
