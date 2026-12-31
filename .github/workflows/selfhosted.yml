@@ -26,6 +26,7 @@ jobs:
         run: |
           echo "PRE units=[$(systemctl list-units --all --plain --no-legend 'armo-*' 2>/dev/null | tr '\n' ';')]"
           echo "PRE procs=[$(pgrep -a host-agent | tr '\n' ';')]"
+          echo "PRE folders=[$(sudo -n ls -lnd "$RUNNER_TEMP"/armo* 2>/dev/null | tr '\n' ';')] owner=[$(sudo -n cat /run/armo/runner-sensor/owner 2>/dev/null | tr '\n' ' ')]"
           echo "PRE key=[$(sudo -n ls -d /run/armo-key /usr/sbin/.armo-stage.* 2>/dev/null | tr '\n' ' ')]"
           echo "PRE containers=[$(docker ps -a --format '{{.Names}} {{.Image}}' 2>/dev/null | grep -i armo | tr '\n' ';')]"
       - name: Remove files of root from the work folder
@@ -36,7 +37,7 @@ jobs:
           $S rm -rf "$RUNNER_TEMP/armo-sensor"; $S chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
       - name: ARMO runtime protection
         id: armo
-        uses: armosec/runner-sensor-action@3104533cb84aee994a74c90e7505fe5a444fe17a # v1.1.0
+        uses: armosec/runner-sensor-action@c02511b4a79be85dfaaaa1ee73a37449a50ea5cb # fix
         continue-on-error: true
         timeout-minutes: 2
         with:
@@ -102,4 +103,4 @@ jobs:
         run: sleep 5; id; uname -a
       - name: Job that empties the temp folder
         if: matrix.kind == 'rmtemp'
-        run: rm -rf "$RUNNER_TEMP"/armo* || true; ls "$RUNNER_TEMP"
+        run: ls "$RUNNER_TEMP"; rm -rf "$RUNNER_TEMP"/* || true; echo "TEMP after: [$(ls "$RUNNER_TEMP")]"
