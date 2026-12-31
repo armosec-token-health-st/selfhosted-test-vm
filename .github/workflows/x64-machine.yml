@@ -45,7 +45,7 @@ jobs:
           fi
           n=0
           for _ in $(seq 480); do
-            n=$(grep -c 'completed with result' /tmp/inner.log || true)
+            n=$(grep -cE '^[0-9-]+ [0-9:]+Z: Job .* completed with result' /tmp/inner.log || true)
             [ "$n" -ge "$JOBS" ] && break; sleep 5
           done
           cat /tmp/inner.log; sleep 8

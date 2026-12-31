@@ -7,6 +7,7 @@ on:
       prefix: {required: true, type: string}
       matrix: {required: true, type: string, description: 'JSON list of {n, kind, container}'}
       parallel: {type: string, default: '1'}
+      clean: {type: string, default: 'false', description: 'true: remove what a root container job left in the work folder'}
 permissions: {contents: read}
 jobs:
   job:
@@ -27,6 +28,11 @@ jobs:
           echo "PRE procs=[$(pgrep -a host-agent | tr '\n' ';')]"
           echo "PRE key=[$(sudo -n ls -d /run/armo-key /usr/sbin/.armo-stage.* 2>/dev/null | tr '\n' ' ')]"
           echo "PRE containers=[$(docker ps -a --format '{{.Names}} {{.Image}}' 2>/dev/null | grep -i armo | tr '\n' ';')]"
+      - name: Remove files of root from the work folder
+        if: ${{ !matrix.container && inputs.clean == 'true' }}
+        run: |
+          ls -ldn "$RUNNER_TEMP/armo-sensor" || true
+          sudo rm -rf "$RUNNER_TEMP/armo-sensor"; sudo chown -R "$(id -u):$(id -g)" "$GITHUB_WORKSPACE"
       - name: ARMO runtime protection
         id: armo
         uses: armosec/runner-sensor-action@3104533cb84aee994a74c90e7505fe5a444fe17a # v1.1.0
